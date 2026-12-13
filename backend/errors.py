@@ -50,6 +50,21 @@ logger = logging.getLogger(__name__)
 # Error codes
 # ---------------------------------------------------------------------------
 
+MALFORMED_INPUT = "malformed_input"
+OVERSIZED_INPUT = "oversized_input"
+UNSUPPORTED_INPUT = "unsupported_input"
+
+
+def classify_cli_error(message: str) -> str:
+    """Classify user-input errors without echoing raw exception messages."""
+    lowered = message.lower()
+    if "too large" in lowered or "exceeds" in lowered:
+        return OVERSIZED_INPUT
+    if "unsupported" in lowered:
+        return UNSUPPORTED_INPUT
+    return MALFORMED_INPUT
+
+
 VALIDATION_ERROR = "VALIDATION_ERROR"
 """Legacy client-validation code retained for compatibility (400)."""
 
@@ -92,13 +107,13 @@ def error_response(
     message: str,
     status: int,
     field: str | None = None,
+    cli_code: str | None = None,
 ) -> tuple[Response, int]:
     """Return a Flask response tuple for a standardized error envelope.
 
     The legacy ``code`` value remains the stable public contract for compatible
-    callers. A second ``cli_code`` field is added for CLI and automation tooling
-    that needs a lowercase, shell-friendly identifier without breaking existing
-    integrations.
+    callers. The optional X-CLI-Code response header gives tools a stable
+    lowercase category while preserving the exact JSON envelope.
 
     Args:
         code: Machine-readable error code (one of the module-level constants,
@@ -116,15 +131,10 @@ def error_response(
     }
     if field:
         error["field"] = field
-    return (
-        jsonify(
-            {
-                "ok": False,
-                "error": error,
-            },
-        ),
-        status,
-    )
+    response = jsonify({"ok": False, "error": error})
+    if cli_code:
+        response.headers["X-CLI-Code"] = cli_code
+    return response, status
 
 
 def ok_response(

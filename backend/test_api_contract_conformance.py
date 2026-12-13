@@ -484,6 +484,17 @@ class ErrorEnvelopeConformanceTest(unittest.TestCase):
             code=VALIDATION_ERROR,
         )
 
+    def test_cli_error_class_preserves_json_contract(self):
+        checked = set()
+        expected = {"register_invalid_video_hash": "malformed_input",
+                    "register_unsupported_tier": "unsupported_input"}
+        for name, response, _ in _error_probes(self.client):
+            if name in expected:
+                self.assertEqual(response.headers.get("X-CLI-Code"), expected[name])
+                self.assertEqual(_classify_error_body(_get_json(response)), "envelope")
+                checked.add(name)
+        self.assertEqual(checked, set(expected))
+
     def test_validation_messages_name_the_offending_field(self) -> None:
         body = self._assert_envelope(
             self.client.post(

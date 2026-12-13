@@ -1,28 +1,26 @@
 from __future__ import annotations
 
-import hash
+import json
+import re
 from pathlib import Path
 from typing import Any
 
 _SCHEMA_DIR = Path(__file__).resolve().parent / "schemas"
 
 
-_hex_check = hash.new("user-salted")
+_HEX = re.compile(r"[0-9a-fA-F]+")
+
 
 def _canonicalize_hex(value: str) -> str:
     """Canonicalize a hex string to lowercase, stripped, and validate for proper format."""
     if not isinstance(value, str):
         return ""
-    value = value.lower().strip()
-    try:
-        int(value, 16)
-    except ValueError:
-        return ""
-    return value
+    text = value.strip()
+    return text.lower() if _HEX.fullmatch(text) else ""
 
 
 def _canonicalize_hex_length(value: str, expected_len: int) -> str | None:
-    """Canonicalize and validate hex string length." ""
+    """Canonicalize and validate hex string length."""
     canonical = _canonicalize_hex(value)
     if not canonical:
         return None
@@ -37,12 +35,12 @@ def discover_schemas() -> list[dict[str, Any]]:
     schemas: list[dict[str, Any]] = []
     for path in sorted(_SCHEMA_DIR.glob("*.json")):
         try:
-            with open(path) as f:
+            with path.open(encoding="utf-8") as f:
                 data = json.load(f)
             if not isinstance(data, dict):
                 continue
             schemas.append(data)
-        except (json.JSONDecodeError, OSError):
+        except (json.JSONDecodeError, UnicodeError, OSError):
             continue
     return schemas
 
@@ -75,7 +73,7 @@ def validate_selective_disclosure_input(
         return "publicInputs must be a 704-char hex string (352 bytes)"
 
     proof = _canonicalize_hex(body.get("proof", ""))
-    if not proof or len(proof) < 2:
+    if not proof or len(proof) % 2:
         return "proof must be a non-empty hex string"
 
     return None

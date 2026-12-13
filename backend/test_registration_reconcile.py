@@ -39,6 +39,35 @@ def test_clamp_reconcile_limit_bounds():
         clamp_reconcile_limit("nope")
 
 
+@mock.patch("tx_verification._fetch_json", return_value=(200, {"successful": "false", "ledger": 12}))
+def test_string_false_cannot_confirm(mock_fetch):
+    assert verify_transaction(VALID_TX).status == "error"
+
+
+@pytest.mark.parametrize("tx_ledger,head", [
+    (True, 21), (1.75, 21), (1, True), (1, 1.75), ("1_2", 21),
+    ("１２", 21), (0, 21), (None, "21"), (21, None),
+])
+def test_invalid_ledger_depth_never_confirms(tx_ledger, head):
+    with mock.patch("tx_verification._fetch_json", side_effect=[
+        (200, {"successful": True, "ledger": tx_ledger}),
+        (200, {"last_ledger": head}),
+    ]):
+        result = verify_transaction(VALID_TX)
+    assert result.status == "pending"
+    assert result.confirmations is None
+
+
+def test_decimal_strings_remain_valid_ledger_numbers():
+    with mock.patch("tx_verification._fetch_json", side_effect=[
+        (200, {"successful": True, "ledger": "20"}),
+        (200, {"last_ledger": "21"}),
+    ]):
+        result = verify_transaction(VALID_TX, min_confirmations=2)
+    assert result.status == "confirmed"
+    assert result.confirmations == 2
+
+
 @mock.patch("tx_verification._latest_ledger", return_value=200)
 @mock.patch("tx_verification._fetch_json")
 def test_verify_transaction_confirmed_with_depth(mock_fetch, _mock_latest):

@@ -213,10 +213,15 @@ class TestVerifyTransactionStatus:
 
     # --- confirmed ---
 
+    def test_success_without_ledger_depth_stays_pending(self):
+        from tx_verification import verify_transaction_status
+        with self._patch_safe_urlopen(return_value=self._result(b'{"successful":true}')):
+            assert verify_transaction_status(self.TX_HASH) == "pending"
+
     def test_returns_confirmed_when_successful_true(self):
         from tx_verification import verify_transaction_status
 
-        body = json.dumps({"successful": True}).encode()
+        body = json.dumps({"successful": True, "ledger": 21, "last_ledger": 21}).encode()
         with self._patch_safe_urlopen(return_value=self._result(body)):
             assert verify_transaction_status(self.TX_HASH) == "confirmed"
 
@@ -242,22 +247,23 @@ class TestVerifyTransactionStatus:
             assert verify_transaction_status(self.TX_HASH) == "missing"
 
     # --- timeout fallback ---
+    # Missing is terminal. Interrupted reads must remain retryable.
 
-    def test_returns_missing_when_all_rpcs_timeout(self):
+    def test_returns_pending_when_all_rpcs_timeout(self):
         from fetch_external import FetchTimeoutError
         from tx_verification import verify_transaction_status
 
         with self._patch_safe_urlopen(side_effect=FetchTimeoutError("timed out")):
-            assert verify_transaction_status(self.TX_HASH) == "missing"
+            assert verify_transaction_status(self.TX_HASH) == "pending"
 
     # --- oversized response fallback ---
 
-    def test_returns_missing_when_all_rpcs_return_oversized_response(self):
+    def test_returns_pending_when_all_rpcs_return_oversized_response(self):
         from fetch_external import ResponseTooLargeError
         from tx_verification import verify_transaction_status
 
         with self._patch_safe_urlopen(side_effect=ResponseTooLargeError("too large")):
-            assert verify_transaction_status(self.TX_HASH) == "missing"
+            assert verify_transaction_status(self.TX_HASH) == "pending"
 
     # --- multi-RPC failover ---
 
@@ -266,7 +272,7 @@ class TestVerifyTransactionStatus:
         from fetch_external import FetchTimeoutError, FetchResult
         from tx_verification import verify_transaction_status
 
-        body = json.dumps({"successful": True}).encode()
+        body = json.dumps({"successful": True, "ledger": 21, "last_ledger": 21}).encode()
         ok_result = FetchResult(status=200, body=body)
         call_count = [0]
 
@@ -276,18 +282,19 @@ class TestVerifyTransactionStatus:
                 raise FetchTimeoutError("first RPC timed out")
             return ok_result
 
-        with mock.patch("tx_verification.safe_urlopen", side_effect=side_effect):
+        with mock.patch("tx_verification.horizon_urls", return_value=["https://first.test", "https://second.test"]), \
+             mock.patch("tx_verification.safe_urlopen", side_effect=side_effect):
             status = verify_transaction_status(self.TX_HASH)
 
         assert status == "confirmed"
-        assert call_count[0] == 2
+        assert call_count[0] == 3  # two transaction calls and a ledger lookup
 
     # --- custom timeout params are forwarded ---
 
     def test_custom_timeout_params_forwarded_to_safe_urlopen(self):
         from tx_verification import verify_transaction_status
 
-        body = json.dumps({"successful": True}).encode()
+        body = json.dumps({"successful": True, "ledger": 21, "last_ledger": 21}).encode()
         from fetch_external import FetchResult
         ok_result = FetchResult(status=200, body=body)
 

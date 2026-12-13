@@ -62,6 +62,14 @@ class TestDiscoverSchemas(unittest.TestCase):
                 result = discover_schemas()
                 self.assertEqual(len(result), 1)
 
+    def test_skips_invalid_encoding(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "broken.json").write_bytes(bytes([255]))
+            _write_schema(root, "ok.json", {"version": 1})
+            with patch("schema._SCHEMA_DIR", root):
+                self.assertEqual(discover_schemas(), [{"version": 1}])
+
     def test_skips_non_dict_json(self):
         with tempfile.TemporaryDirectory() as tmp:
             dir_path = Path(tmp)
@@ -115,6 +123,13 @@ class TestValidateSelectiveDisclosureInput(unittest.TestCase):
             "proof": "abcdef",
         }
         self.assertIsNone(validate_selective_disclosure_input(body))
+
+    def test_rejects_non_bytes(self):
+        valid = {"schemaHash": "aa" * 32, "publicInputs": "00" * 352, "proof": "ABCD"}
+        for key, value in (("proof", "abc"), ("proof", "+abc"), ("proof", "0x12"),
+                           ("schemaHash", "b_" * 31 + "11"), ("publicInputs", "１" * 704)):
+            with self.subTest(key=key, value=value):
+                self.assertIsNotNone(validate_selective_disclosure_input({**valid, key: value}))
 
     def test_rejects_missing_schema_hash(self):
         body = {"publicInputs": "00" * 352, "proof": "abcdef"}
