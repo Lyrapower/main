@@ -26,7 +26,7 @@ def extract_routes_from_ast(app_path: Path):
 
 def _normalize_path(path: str) -> str:
     # Convert Flask-style <param> segments to OpenAPI {param} segments.
-    return re.sub(r"<([^>]+)>", r"{\1}", path)
+    return re.sub(r"<(?:[^:>]+:)?([^>]+)>", r"{\1}", path)
 
 def _extract_path_params(path: str):
     params = []

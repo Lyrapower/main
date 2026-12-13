@@ -29,6 +29,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -383,6 +384,11 @@ def _declared_routes(app_py: Path) -> dict[str, set[str]]:
 # ---------------------------------------------------------------------------
 
 
+def _documented_path(path: str) -> str:
+    # Flask names converters in angle brackets, OpenAPI exposes the bare name.
+    return re.sub(r"<([^>]+)>", lambda m: "{" + m.group(1).split(":")[-1] + "}", path)
+
+
 class ApiRouteConformanceTest(unittest.TestCase):
     def setUp(self) -> None:
         self.app = app_module.app
@@ -429,10 +435,11 @@ class ApiRouteConformanceTest(unittest.TestCase):
         live = _live_routes(self.app)
 
         # The document must describe exactly the routes the AST can see.
-        self.assertEqual(set(documented), set(live) - set(DECLARED_OPENAPI_GAP))
+        self.assertEqual(set(documented), {_documented_path(p) for p in set(live) - set(DECLARED_OPENAPI_GAP)})
         for path, methods_live in live.items():
             if path in DECLARED_OPENAPI_GAP:
                 continue
+            path = _documented_path(path)
             methods_doc = {
                 method.lower() for method in documented.get(path, set())
             }
@@ -453,7 +460,7 @@ class ApiRouteConformanceTest(unittest.TestCase):
         for path in schema["paths"]:
             self.assertIn(
                 path,
-                live,
+                {_documented_path(p) for p in live},
                 f"OpenAPI document advertises unserved path {path}",
             )
 
